@@ -144,13 +144,17 @@ export async function withLegRefresh(
         m.set(market.toBase58(), { market, dex }); opened.set(pfl.toBase58(), m);
         seen.add(`${market.toBase58()}:${pfl.toBase58()}`);
       };
-      if (ix.data[0] === IX.Trade && ix.data[1] === TRADE_MODE.OPEN && ix.keys.length >= 6)
+      // OPEN and NETTED can both open (or flip into) a leg; CLOSE cannot
+      const mayOpen = (mode: number) => mode === TRADE_MODE.OPEN || mode === TRADE_MODE.NETTED;
+      if (ix.data[0] === IX.Trade && mayOpen(ix.data[1]) && ix.keys.length >= 6)
         for (const pfl of [ix.keys[2].pubkey, ix.keys[4].pubkey]) open(pfl, ix.keys[1].pubkey, ix.keys[0].pubkey);
       if (ix.data[0] === IX.TradeWithMatcher && ix.data.length >= 2) {
         const k = ix.data[1];
         for (let i = 0; i < k && 2 + 18 * i < ix.data.length && 6 + i < ix.keys.length; i++)
-          if (ix.data[2 + 18 * i] === TRADE_MODE.OPEN) for (const pfl of [ix.keys[1].pubkey, ix.keys[3].pubkey]) open(pfl, ix.keys[6 + i].pubkey, ix.keys[0].pubkey);
+          if (mayOpen(ix.data[2 + 18 * i])) for (const pfl of [ix.keys[1].pubkey, ix.keys[3].pubkey]) open(pfl, ix.keys[6 + i].pubkey, ix.keys[0].pubkey);
       }
+      // a mode-1 takeover puts the victim's leg into the liquidator portfolio (keys[7])
+      if (ix.data[0] === IX.Liquidate && ix.data[1] === 1 && ix.keys.length >= 8) open(ix.keys[7].pubkey, ix.keys[1].pubkey, ix.keys[0].pubkey);
     }
     out.push(ix);
   }
